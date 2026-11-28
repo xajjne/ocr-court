@@ -1,0 +1,270 @@
+{
+  "detector": {
+    "precision": 0.9629629629629629,
+    "recall": 0.9811320754716981,
+    "f1": 0.9719626168224299,
+    "matched": 52,
+    "predicted": 54,
+    "expected": 53
+  },
+  "cer": 0.07400555041628122,
+  "wer": 0.20972644376899696,
+  "cer_matched": 0.03550863723608445,
+  "reference_characters": 2162,
+  "reference_words": 329,
+  "layout": {
+    "header": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "matched": 8,
+      "predicted": 8,
+      "expected": 8
+    },
+    "introduction": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "matched": 7,
+      "predicted": 7,
+      "expected": 7
+    },
+    "reasoning": {
+      "precision": 0.9375,
+      "recall": 0.9375,
+      "f1": 0.9375,
+      "matched": 15,
+      "predicted": 16,
+      "expected": 16
+    },
+    "ruling": {
+      "precision": 0.8181818181818182,
+      "recall": 1.0,
+      "f1": 0.9,
+      "matched": 18,
+      "predicted": 22,
+      "expected": 18
+    },
+    "signature_stamp": {
+      "precision": 1.0,
+      "recall": 0.25,
+      "f1": 0.4,
+      "matched": 1,
+      "predicted": 1,
+      "expected": 4
+    }
+  },
+  "layout_macro_f1": 0.8474999999999999,
+  "stamps": {
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "matched": 0,
+    "predicted": 3,
+    "expected": 1
+  },
+  "pages": 5,
+  "by_origin": {
+    "rasterized_digital_pdf": {
+      "detector": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 21,
+        "predicted": 21,
+        "expected": 21
+      },
+      "cer": 0.027777777777777776,
+      "wer": 0.16129032258064516,
+      "cer_matched": 0.027777777777777776,
+      "reference_characters": 756,
+      "reference_words": 124,
+      "layout": {
+        "header": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "matched": 4,
+          "predicted": 4,
+          "expected": 4
+        },
+        "introduction": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "matched": 5,
+          "predicted": 5,
+          "expected": 5
+        },
+        "reasoning": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "matched": 8,
+          "predicted": 8,
+          "expected": 8
+        },
+        "ruling": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "matched": 3,
+          "predicted": 3,
+          "expected": 3
+        },
+        "signature_stamp": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "matched": 1,
+          "predicted": 1,
+          "expected": 1
+        }
+      },
+      "layout_macro_f1": 1.0,
+      "stamps": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": 0,
+        "predicted": 0,
+        "expected": 0
+      },
+      "pages": 2
+    },
+    "real_photo": {
+      "detector": {
+        "precision": 0.9285714285714286,
+        "recall": 1.0,
+        "f1": 0.9629629629629629,
+        "matched": 13,
+        "predicted": 14,
+        "expected": 13
+      },
+      "cer": 0.05641025641025641,
+      "wer": 0.24390243902439024,
+      "cer_matched": 0.05128205128205128,
+      "reference_characters": 585,
+      "reference_words": 82,
+      "layout": {
+        "header": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "matched": 0,
+          "predicted": 0,
+          "expected": 0
+        },
+        "introduction": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "matched": 0,
+          "predicted": 0,
+          "expected": 0
+        },
+        "reasoning": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "matched": 0,
+          "predicted": 0,
+          "expected": 0
+        },
+        "ruling": {
+          "precision": 0.8571428571428571,
+          "recall": 1.0,
+          "f1": 0.9230769230769231,
+          "matched": 12,
+          "predicted": 14,
+          "expected": 12
+        },
+        "signature_stamp": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "matched": 0,
+          "predicted": 0,
+          "expected": 1
+        }
+      },
+      "layout_macro_f1": 0.18461538461538463,
+      "stamps": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": 0,
+        "predicted": 3,
+        "expected": 1
+      },
+      "pages": 1
+    },
+    "real_scan": {
+      "detector": {
+        "precision": 0.9473684210526315,
+        "recall": 0.9473684210526315,
+        "f1": 0.9473684210526315,
+        "matched": 18,
+        "predicted": 19,
+        "expected": 19
+      },
+      "cer": 0.12911084043848964,
+      "wer": 0.23577235772357724,
+      "cer_matched": 0.03095558546433378,
+      "reference_characters": 821,
+      "reference_words": 123,
+      "layout": {
+        "header": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "matched": 4,
+          "predicted": 4,
+          "expected": 4
+        },
+        "introduction": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "matched": 2,
+          "predicted": 2,
+          "expected": 2
+        },
+        "reasoning": {
+          "precision": 0.875,
+          "recall": 0.875,
+          "f1": 0.875,
+          "matched": 7,
+          "predicted": 8,
+          "expected": 8
+        },
+        "ruling": {
+          "precision": 0.6,
+          "recall": 1.0,
+          "f1": 0.75,
+          "matched": 3,
+          "predicted": 5,
+          "expected": 3
+        },
+        "signature_stamp": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "matched": 0,
+          "predicted": 0,
+          "expected": 2
+        }
+      },
+      "layout_macro_f1": 0.725,
+      "stamps": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": 0,
+        "predicted": 0,
+        "expected": 0
+      },
+      "pages": 2
+    }
+  }
+}
