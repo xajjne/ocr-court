@@ -46,7 +46,7 @@ def parser():
     read.add_argument("--dpi", type=int, default=240)
 
     dataset = sub.add_parser("dataset", help="Сформировать размеченный учебный набор.")
-    dataset.add_argument("-o", "--output", type=Path, default=Path("data/generated"))
+    dataset.add_argument("-o", "--output", type=Path, default=Path("data/samples"))
     dataset.add_argument("--font-dir", type=Path)
 
     train = sub.add_parser("train", parents=[common], help="Подобрать параметры и обучить выбор кандидата.")
