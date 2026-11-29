@@ -7,8 +7,8 @@ import pypdfium2
 from PIL import Image, ImageOps, ImageSequence
 
 
-def pages(path: Path, dpi: int):
-    """Возвращает страницы BGR в порядке документа."""
+def pages(path: Path, dpi: int, *, with_pdf_page=False):
+    """Возвращает растр BGR, при запросе вместе с открытой страницей PDF."""
     max_side = 3200
     if path.suffix.lower() == ".pdf":
         with closing(pypdfium2.PdfDocument(path)) as pdf:
@@ -16,7 +16,8 @@ def pages(path: Path, dpi: int):
                 with closing(pdf[index]) as page:
                     scale = min(dpi / 72, max_side / max(page.get_size()))
                     with closing(page.render(scale=scale, fill_color=(255, 255, 255, 255))) as bitmap:
-                        yield cv2.cvtColor(np.asarray(bitmap.to_pil().convert("RGB")), cv2.COLOR_RGB2BGR)
+                        image = cv2.cvtColor(np.asarray(bitmap.to_pil().convert("RGB")), cv2.COLOR_RGB2BGR)
+                        yield (image, page) if with_pdf_page else image
         return
     with Image.open(path) as document:
         for frame in ImageSequence.Iterator(document):
@@ -24,7 +25,8 @@ def pages(path: Path, dpi: int):
             image.thumbnail((max_side, max_side))
             white = Image.new("RGBA", image.size, "white")
             white.alpha_composite(image)
-            yield cv2.cvtColor(np.asarray(white.convert("RGB")), cv2.COLOR_RGB2BGR)
+            image = cv2.cvtColor(np.asarray(white.convert("RGB")), cv2.COLOR_RGB2BGR)
+            yield (image, None) if with_pdf_page else image
 
 
 def order_quad(points):

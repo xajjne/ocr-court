@@ -4,7 +4,8 @@ import numpy as np
 
 from court_ocr.imaging import order_quad, prepare, transform_points
 from court_ocr.layout import label_lines
-from court_ocr.legal import citations, levenshtein, term_suggestions
+from court_ocr.legal import citations, levenshtein, normalize_form_fields, term_suggestions
+from court_ocr.output import restore_year_suffix
 from court_ocr.recognition import Line
 
 
@@ -27,6 +28,57 @@ class CourtTests(unittest.TestCase):
         self.assertEqual([r["raw"] for r in ref["articles"][0]["range"]], ["297", "299"])
         self.assertEqual(ref["articles"][-1]["status"], "listed")
         self.assertEqual(levenshtein("158", "159"), 1)
+
+    def test_normalizes_known_form_fields(self):
+        cases = {
+            "Делу N.": "Делу №",
+            "по делу No. 2-17/2026": "по делу № 2-17/2026",
+            "по делу N ___ / ___": "по делу № ___ / ___",
+            "(Φ.H.0.)": "(Ф.И.О.)",
+            "(Ф.Н.О.)": "(Ф.И.О.)",
+            "Ф. Н. О.": "Ф.И.О.",
+            "(Ф.И.О.)": "(Ф.И.О.)",
+            "Иванов Ф.Н.О.": "Иванов Ф.Н.О.",
+            "делу нового производства": "делу нового производства",
+            "раздел N 2": "раздел N 2",
+            "делу N123": "делу №123",
+        }
+        for source, expected in cases.items():
+            with self.subTest(source=source):
+                self.assertEqual(normalize_form_fields(source), expected)
+                self.assertEqual(normalize_form_fields(expected), expected)
+
+    def test_restores_year_suffix_only_with_matching_pdf_text(self):
+        class TextLayer:
+            def __init__(self, text):
+                self.text = text
+
+            def get_text_bounded(self, *box):
+                assert box == (10.0, 70.0, 40.0, 90.0)
+                return self.text
+
+            def close(self):
+                pass
+
+        class Page:
+            def __init__(self, text):
+                self.text = text
+
+            def get_rotation(self):
+                return 0
+
+            def get_bbox(self):
+                return (0, 0, 100, 100)
+
+            def get_textpage(self):
+                return TextLayer(self.text)
+
+        box = (10, 10, 40, 30)
+        self.assertEqual(restore_year_suffix("_202.", box, Page("20 г."), 100, 100), "20 г.")
+        self.assertEqual(restore_year_suffix("20242.", box, Page("2024 г."), 100, 100), "2024 г.")
+        self.assertEqual(restore_year_suffix("_202.", box, Page("202."), 100, 100), "_202.")
+        self.assertEqual(restore_year_suffix("_202.", box, Page("2024 г."), 100, 100), "_202.")
+        self.assertEqual(restore_year_suffix("_202.", box, None, 100, 100), "_202.")
 
     def test_dictionary_suggests_low_confidence_term(self):
         suggestions = list(term_suggestions("подано ходатаиство", .70))

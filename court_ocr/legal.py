@@ -22,8 +22,30 @@ CITATION = re.compile(
 TOKEN = re.compile(r"[а-яёa-z]{6,}", re.IGNORECASE)
 CYRILLIC = str.maketrans("aeopcyxkmtbh", "аеорсухкмтвн")
 ARTICLE_NUMBER = re.compile(NUM, re.IGNORECASE)
+CASE_NUMBER_MARK = re.compile(
+    r"(\b(?i:дел[оуае]|материал(?:а|у|е)?|производств[оауе])[ \t]+)"
+    r"N[oоº°]?\.?(?=[ \t]*(?:[0-9_/–—-]|$))"
+)
+NAME_FIELD = r"[ФΦ][ \t]*\.[ \t]*[ИНH][ \t]*\.[ \t]*[ОOΟ0][ \t]*\.?"
+PARENTHESIZED_NAME_FIELD = re.compile(rf"\([ \t]*{NAME_FIELD}[ \t]*\)")
+STANDALONE_NAME_FIELD = re.compile(rf"{NAME_FIELD}")
+YEAR_WITH_MISREAD_SUFFIX = re.compile(r"[_\t ]*(?P<year>(?:19|20)(?:[0-9]{2})?)[_\t ]*2[ \t]*\.")
 TERMS_BY_LENGTH = {length: tuple(sorted(t for t in TERMS if len(t) == length))
                    for length in set(map(len, TERMS))}
+
+
+def normalize_form_fields(text):
+    text = CASE_NUMBER_MARK.sub(r"\g<1>№", text)
+    if STANDALONE_NAME_FIELD.fullmatch(text):
+        return "Ф.И.О."
+    return PARENTHESIZED_NAME_FIELD.sub("(Ф.И.О.)", text)
+
+
+def normalize_pdf_year(year, layer_text):
+    """Восстанавливает сокращение года по тексту в той же области PDF."""
+    if re.fullmatch(rf"{year}[ \t]*[гГ]\.", layer_text.strip()):
+        return f"{year} г."
+    return None
 
 
 def levenshtein(left, right):

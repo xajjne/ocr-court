@@ -7,7 +7,7 @@ import numpy as np
 
 from .imaging import bounds, pages, prepare, transform_points
 from .layout import LABELS, label_lines
-from .legal import citations, term_suggestions
+from .legal import YEAR_WITH_MISREAD_SUFFIX, citations, normalize_form_fields, normalize_pdf_year, term_suggestions
 
 COLORS = {"header": (192, 93, 23), "introduction": (80, 147, 14),
           "reasoning": (28, 128, 186), "ruling": (144, 80, 151),
@@ -18,6 +18,22 @@ def geometry(points, to_source, width, height):
     quad = transform_points(points, to_source)
     quad = np.clip(quad, [0, 0], [width - 1, height - 1])
     return {"polygon": np.round(quad, 2).tolist(), "bbox": bounds(quad)}
+
+
+def restore_year_suffix(text, box, pdf_page, width, height):
+    match = YEAR_WITH_MISREAD_SUFFIX.fullmatch(text)
+    if not match or pdf_page is None or pdf_page.get_rotation():
+        return text
+    left, bottom, right, top = pdf_page.get_bbox()
+    sx = (right - left) / width
+    sy = (top - bottom) / height
+    x0, y0, x1, y1 = box
+    if x0 >= x1 or y0 >= y1:
+        return text
+    with closing(pdf_page.get_textpage()) as layer:
+        original = layer.get_text_bounded(left + x0 * sx, top - y1 * sy,
+                                          left + x1 * sx, top - y0 * sy)
+    return normalize_pdf_year(match["year"], original) or text
 
 
 def group_blocks(items):
@@ -57,8 +73,8 @@ def process(path, engine, profile, dpi, debug=None):
     state = "header"
     if debug:
         debug.mkdir(parents=True, exist_ok=True)
-    with closing(pages(path, dpi)) as rendered:
-        for index, source in enumerate(rendered, start=1):
+    with closing(pages(path, dpi, with_pdf_page=True)) as rendered:
+        for index, (source, pdf_page) in enumerate(rendered, start=1):
             height, width = source.shape[:2]
             image, matrix, prep, stamps = prepare(source, profile["preprocess"])
             inverse = np.linalg.inv(matrix)
@@ -66,11 +82,15 @@ def process(path, engine, profile, dpi, debug=None):
             labels, state = label_lines(lines, image.shape[:2][::-1], state, page=index)
             items = []
             for line_id, (line, label) in enumerate(zip(lines, labels), start=1):
+                position = geometry(line.quad, inverse, width, height)
+                text = normalize_form_fields(line.text)
+                text = restore_year_suffix(text, position["bbox"], pdf_page, width, height)
                 items.append({
-                    "id": line_id, "label": label, "text": line.text, "confidence": round(line.confidence, 4),
+                    "id": line_id, "label": label, "text": text, "confidence": round(line.confidence, 4),
+                    **({"raw_text": line.text} if text != line.text else {}),
                     "review": line.confidence < 0.84,
-                    **geometry(line.quad, inverse, width, height),
-                    "term_suggestions": list(term_suggestions(line.text, line.confidence)),
+                    **position,
+                    "term_suggestions": list(term_suggestions(text, line.confidence)),
                 })
             page = {"number": index, "width": width, "height": height, "preprocessing": prep,
                     "lines": items, "blocks": group_blocks(items),
