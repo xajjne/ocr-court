@@ -4,10 +4,8 @@
 
 ## Установка на Windows
 
-Установи [Python 3.12 x64](https://www.python.org/downloads/windows/). Открой PowerShell в папке проекта и выполни команды.
-
 ~~~powershell
-Set-Location 'D:\Stud\ocr-court'
+Set-Location 'ваша_директория'
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ~~~
