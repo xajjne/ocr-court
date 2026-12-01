@@ -6,7 +6,7 @@ from court_ocr.imaging import order_quad, prepare, transform_points
 from court_ocr.layout import label_lines
 from court_ocr.legal import citations, levenshtein, normalize_form_fields, term_suggestions
 from court_ocr.output import restore_year_suffix
-from court_ocr.recognition import Line
+from court_ocr.recognition import Line, select_candidate
 
 
 class CourtTests(unittest.TestCase):
@@ -28,6 +28,12 @@ class CourtTests(unittest.TestCase):
         self.assertEqual([r["raw"] for r in ref["articles"][0]["range"]], ["297", "299"])
         self.assertEqual(ref["articles"][-1]["status"], "listed")
         self.assertEqual(levenshtein("158", "159"), 1)
+
+    def test_repeated_article_prefixes_with_one_code(self):
+        refs = list(citations("ч. 1 ст. 30, ч. 2\nст. 158 и ст. 159 УК РФ, ст. 25 УПК РФ"))
+        self.assertEqual([ref["code"] for ref in refs], ["УК РФ", "УПК РФ"])
+        self.assertEqual([item["raw"] for item in refs[0]["articles"]], ["30", "158", "159"])
+        self.assertEqual([item["raw"] for item in refs[1]["articles"]], ["25"])
 
     def test_normalizes_known_form_fields(self):
         cases = {
@@ -96,6 +102,10 @@ class CourtTests(unittest.TestCase):
         labels, _ = label_lines(next_page, (700, 1000), state, page=2)
         self.assertEqual(labels, ["header", "reasoning", "ruling", "signature_stamp"])
 
+        noisy_signature = [line("Предеедательствующий", 500)]
+        self.assertEqual(label_lines(noisy_signature, (700, 1000), "ruling")[0], ["signature_stamp"])
+        self.assertEqual(label_lines(noisy_signature, (700, 1000), "reasoning")[0], ["reasoning"])
+
     def test_skewed_long_textline_keeps_corner_order(self):
         corners = np.float32([[10, 12], [600, 70], [596, 90], [7, 33]])
         np.testing.assert_array_equal(order_quad(corners[[2, 0, 3, 1]]), corners)
@@ -110,6 +120,26 @@ class CourtTests(unittest.TestCase):
         original = np.float32([[25, 18], [439, 65], [471, 612], [40, 620]])
         restored = transform_points(transform_points(original, matrix), np.linalg.inv(matrix))
         self.assertTrue(np.allclose(original, restored, atol=.01))
+
+    def test_faint_stamp_is_located_without_erasing_weak_ink(self):
+        import cv2
+
+        image = np.full((600, 450, 3), 235, dtype=np.uint8)
+        cv2.circle(image, (290, 410), 48, (170, 154, 144), 4)
+        original, _, _, marks = prepare(image, enabled=False)
+        np.testing.assert_array_equal(original, image)
+        self.assertEqual(len(marks), 1)
+        np.testing.assert_allclose(marks[0], [[237, 357], [344, 357], [344, 464], [237, 464]], atol=5)
+        normalized, _, _, normalized_marks = prepare(image)
+        self.assertEqual(normalized_marks, marks)
+        self.assertLess(int(normalized[410, 338, 0]), int(normalized[410, 345, 0]) - 30)
+
+    def test_candidate_selection_respects_profile_variant_count(self):
+        choices = [("текст", .80, 0), ("строка", .85, 1), ("документ", .98, 2)]
+        model = {"intercept": 0, "weights": [0] * 6, "mix": 0}
+        self.assertEqual(select_candidate(choices, None), choices[0])
+        self.assertEqual(select_candidate(choices, model), choices[1])
+        self.assertEqual(select_candidate(choices, {**model, "variants": 3}), choices[2])
 
 
 if __name__ == "__main__":

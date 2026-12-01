@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 from .imaging import bounds, contrast_crop, line_crop
@@ -97,26 +98,40 @@ class Engine:
         quads = [np.asarray(quad, dtype=np.float32) for quad in result["dt_polys"]]
         return [quads[i] for i in reading_order(quads)]
 
-    def candidates(self, image, quads, alternate=True):
+    def candidates(self, image, quads, variants=2):
         crops = [line_crop(image, quad) for quad in quads]
         if not crops:
             return []
-        inputs = crops + [contrast_crop(crop) for crop in crops] if alternate else crops
+        inputs = list(crops)
+        if variants >= 2:
+            inputs.extend(contrast_crop(crop) for crop in crops)
+        if variants >= 3:
+            for crop in crops:
+                gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+                _, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
+                inputs.append(cv2.cvtColor(binary, cv2.COLOR_GRAY2BGR))
         results = self.recognizer.predict(inputs, batch_size=12)
         values = [(item["rec_text"].strip(), float(item["rec_score"])) for item in results]
-        output = [[(*value, 0)] for value in values[:len(crops)]]
-        if alternate:
-            for pair, value in zip(output, values[len(crops):]):
-                pair.append((*value, 1))
-        return output
+        if len(values) != len(inputs):
+            raise RuntimeError("PaddleOCR returned an unexpected number of recognition results.")
+        return [[(*values[i + variant * len(crops)], variant) for variant in range(variants)]
+                for i in range(len(crops))]
 
     def read(self, image, profile):
         quads = self.detect(image, profile["detection"])
         model = profile.get("recognition")
-        candidates = self.candidates(image, quads, alternate=bool(model))
+        candidates = self.candidates(image, quads, candidate_count(model))
         lines = []
         for quad, choices in zip(quads, candidates):
-            text, score, _ = min(choices, key=lambda choice: candidate_cost(choice, model))
+            text, score, _ = select_candidate(choices, model)
             if text:
                 lines.append(Line(text, quad, score))
         return lines
+
+
+def candidate_count(model):
+    return model.get("variants", 2) if model else 1
+
+
+def select_candidate(choices, model):
+    return min(choices[:candidate_count(model)], key=lambda choice: candidate_cost(choice, model))

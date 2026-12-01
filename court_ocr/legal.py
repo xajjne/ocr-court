@@ -11,17 +11,18 @@ NUMERIC_LOOKALIKES = str.maketrans({"З": "3", "з": "3", "О": "0", "о": "0", 
                                    "o": "0", "I": "1", "l": "1", "S": "5", "Б": "6", ",": "."})
 NUM = r"[0-9ЗзОоOoIlSБ]{1,4}(?:\s*\.\s*[0-9ЗзОоOoIlSБ]{1,3}){0,2}"
 SEPARATOR = r"\s*(?:[,;]|и|[-–—])\s*"
+ARTICLE_PREFIX = rf"(?:ч\.\s*{NUM}\s*)?ст(?:\.\s*ст)?\.\s*"
 CODE = (r"(?:У\s*П\s*К|У\s*К)(?:\s*Р\s*Ф)?"
         r"|Уголовно[-– ]процессуальн\w*\s+кодекс\w*(?:\s+(?:Российской\s+Федерации|РФ))?"
         r"|Уголовн\w*\s+кодекс\w*(?:\s+(?:Российской\s+Федерации|РФ))?")
 CITATION = re.compile(
     rf"(?<![а-яё])(?:ст(?:\.\s*ст)?\.|стать(?:я|и|е|ю|ёй|ей|ями|ям|ях))\s*"
-    rf"(?P<numbers>{NUM}(?:{SEPARATOR}{NUM})*)\s*(?P<code>{CODE})(?![а-яё])",
+    rf"(?P<numbers>{NUM}(?:{SEPARATOR}(?:{ARTICLE_PREFIX})?{NUM})*)\s*(?P<code>{CODE})(?![а-яё])",
     re.IGNORECASE,
 )
 TOKEN = re.compile(r"[а-яёa-z]{6,}", re.IGNORECASE)
 CYRILLIC = str.maketrans("aeopcyxkmtbh", "аеорсухкмтвн")
-ARTICLE_NUMBER = re.compile(NUM, re.IGNORECASE)
+ARTICLE_NUMBER = re.compile(rf"(?:{ARTICLE_PREFIX})?(?P<number>{NUM})", re.IGNORECASE)
 CASE_NUMBER_MARK = re.compile(
     r"(\b(?i:дел[оуае]|материал(?:а|у|е)?|производств[оауе])[ \t]+)"
     r"N[oоº°]?\.?(?=[ \t]*(?:[0-9_/–—-]|$))"
@@ -118,21 +119,21 @@ def citations(text):
             current = tokens[i]
             if i + 1 < len(tokens):
                 following = tokens[i + 1]
-                separator = numbers[current.end():following.start()].strip()
-                a, b = (re.sub(r"\s+", "", item.group()).translate(NUMERIC_LOOKALIKES)
+                separator = numbers[current.end("number"):following.start("number")].strip()
+                a, b = (re.sub(r"\s+", "", item["number"]).translate(NUMERIC_LOOKALIKES)
                         for item in (current, following))
                 if separator in {"-", "–", "—"} and a.isdecimal() and b.isdecimal():
                     dotted = f"{a}.{b}"
                     if int(a) > int(b) and dotted in ARTICLES[code]:
-                        refs.append({"raw": numbers[current.start():following.end()],
+                        refs.append({"raw": numbers[current.start("number"):following.end("number")],
                                      "status": "review", "suggestions": [{"number": dotted, "distance": 1}]})
                         i += 2
                         continue
                     if int(a) <= int(b):
-                        refs.append({"range": [check_number(current.group(), code),
-                                               check_number(following.group(), code)]})
+                        refs.append({"range": [check_number(current["number"], code),
+                                               check_number(following["number"], code)]})
                         i += 2
                         continue
-            refs.append(check_number(current.group(), code))
+            refs.append(check_number(current["number"], code))
             i += 1
         yield {"raw": match.group(), "span": list(match.span()), "code": code, "articles": refs}

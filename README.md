@@ -38,3 +38,13 @@ New-Item -ItemType Directory -Path .\input -Force
 
 В data/samples лежат синтетические учебные страницы с имитацией дефектов. В data/public лежат фрагменты опубликованных судебных актов. Результаты проверки описаны в [RESULTS.md](RESULTS.md).
 
+## Воспроизведение проверки
+
+~~~powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-train.txt
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\ocr-court.cmd train .\data\samples\manifest.json -o .\runs\validation
+.\ocr-court.cmd evaluate .\data\public\manifest.json --profile .\runs\validation\profile.json -o .\runs\validation\external-metrics.json
+~~~
+
+В runs/validation появятся профиль, коэффициенты ранжирования и метрики OCR. Чтобы применить обученный профиль к своему файлу, передай `--profile .\runs\validation\profile.json` команде `read`. Флаг `--normalize` принудительно включает нормализацию и подходит для фото с перекосом или цветными печатями.

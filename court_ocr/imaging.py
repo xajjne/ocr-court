@@ -102,10 +102,10 @@ def deskew(image):
     return fixed, np.vstack([affine, [0, 0, 1]]), round(angle, 2)
 
 
-def ink_mask(image):
+def ink_masks(image):
     hue, saturation, value = cv2.split(cv2.cvtColor(image, cv2.COLOR_BGR2HSV))
-    colored = (hue <= 12) | (hue >= 165) | ((hue >= 85) & (hue <= 155))
-    return np.uint8(colored & (saturation >= 55) & (value >= 85)) * 255
+    colored = ((hue <= 12) | (hue >= 165) | ((hue >= 85) & (hue <= 155))) & (value >= 85)
+    return tuple(np.uint8(colored & (saturation >= threshold)) * 255 for threshold in (30, 55))
 
 
 def stamp_boxes(mask):
@@ -124,15 +124,16 @@ def stamp_boxes(mask):
 
 def prepare(image, enabled=True):
     if not enabled:
-        stamps = stamp_boxes(ink_mask(image))
+        possible_ink, _ = ink_masks(image)
+        stamps = stamp_boxes(possible_ink)
         return image, np.eye(3), {"perspective": False, "rotation_deg": 0.0,
                                  "color_candidates": len(stamps)}, stamps
     rectified, perspective, changed = page_rectify(image)
     rotated, rotate, angle = deskew(rectified)
-    mask = ink_mask(rotated)
-    stamps = stamp_boxes(mask)
+    possible_ink, strong_ink = ink_masks(rotated)
+    stamps = stamp_boxes(possible_ink)
     gray = cv2.cvtColor(rotated, cv2.COLOR_BGR2GRAY)
-    gray = cv2.inpaint(gray, mask, 3, cv2.INPAINT_TELEA) if np.any(mask) else gray
+    gray = cv2.inpaint(gray, strong_ink, 3, cv2.INPAINT_TELEA) if np.any(strong_ink) else gray
     background = cv2.GaussianBlur(gray, (0, 0), max(8, gray.shape[1] / 75))
     gray = cv2.divide(gray, np.maximum(background, 1), scale=248)
     gray = cv2.medianBlur(gray, 3)

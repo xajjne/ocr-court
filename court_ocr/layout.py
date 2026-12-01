@@ -24,6 +24,7 @@ SIGNATURE = re.compile(
     r"^(?:копия\s+верна|подпись(?:\s|$)|секретарь(?:\s|$)|(?:мировой|федеральный)\s+судья\b|"
     r"(?:председательствующий|судья|судьи)(?:\s+\S.{0,45})?$|м\s*\.\s*п\s*\.?$)", re.I
 )
+PRESIDING_JUDGE = "председательствующий"
 RULING_START = re.compile(
     r"^(?:признать|назначить|отменить|оставить|удовлетворить|отказать|прекратить|"
     r"взыскать|меру\s+пресечения|освободить)\b", re.I
@@ -46,6 +47,14 @@ def marker(text, choices):
                and levenshtein(key, word) <= 1 for word in choices)
 
 
+def signature_line(text):
+    if SIGNATURE.search(text):
+        return True
+    word = text.rstrip(":.").lower()
+    return (word.isalpha() and abs(len(word) - len(PRESIDING_JUDGE)) <= 1
+            and levenshtein(word, PRESIDING_JUDGE) <= 1)
+
+
 def label_lines(lines, image_size, previous="header", page=1):
     _, height = image_size
     labels = []
@@ -60,7 +69,7 @@ def label_lines(lines, image_size, previous="header", page=1):
         if page > 1 and index < 4 and y < .18 and HEADER.search(text) and not INTRO.search(text):
             labels.append("header")
             continue
-        if SIGNATURE.search(text) and (state in {"ruling", "signature_stamp"} or y > .65):
+        if (state in {"ruling", "signature_stamp"} or y > .65) and signature_line(text):
             state = "signature_stamp"
         elif marker(text, MARKERS["ruling"]):
             state = "ruling"

@@ -3,7 +3,6 @@ import unicodedata
 from collections import Counter
 from contextlib import closing
 from itertools import islice
-from pathlib import Path
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
@@ -12,7 +11,7 @@ from sklearn.linear_model import Ridge
 from .imaging import bounds, pages, prepare, transform_points
 from .layout import LABELS, label_lines
 from .legal import levenshtein
-from .recognition import BASE_DETECTION, BASE_PROFILE, Line, candidate_cost, candidate_features
+from .recognition import BASE_DETECTION, BASE_PROFILE, Line, candidate_count, candidate_features, select_candidate
 
 DETECTOR_GRID = [
     BASE_PROFILE,
@@ -29,10 +28,13 @@ def read_manifest(path):
     by_source = {}
     by_file = set()
     for row in rows:
+        page = row.get("page", 1)
+        if type(page) is not int or page < 1:
+            raise ValueError(f"Некорректный номер страницы в разметке {row['file']}: {page}.")
         name, split = row["source_id"], row["split"]
         if by_source.setdefault(name, split) != split:
             raise ValueError(f"Исходный документ {name} попал в разные выборки.")
-        key = (Path(path.parent / row["file"]).resolve(), row.get("page", 1))
+        key = ((path.parent / row["file"]).resolve(), page)
         if key in by_file:
             raise ValueError(f"Повторяется страница {key}.")
         by_file.add(key)
@@ -66,8 +68,11 @@ def edit_rate(expected, actual):
 
 
 def detect_sample(engine, path, row, profile):
+    page = row.get("page", 1)
     with closing(pages(path, row.get("dpi", 240))) as rendered:
-        source = next(islice(rendered, row.get("page", 1) - 1, None))
+        source = next(islice(rendered, page - 1, None), None)
+    if source is None:
+        raise ValueError(f"В файле {path.name} нет страницы {page}, указанной в разметке.")
     actual_size = list(source.shape[:2][::-1])
     if actual_size != row["size"]:
         raise ValueError(f"Размер страницы {path.name}: {actual_size}, в разметке {row['size']}.")
@@ -96,9 +101,9 @@ def prf(tp, predicted, expected):
             "predicted": predicted, "expected": expected}
 
 
-def recognize(engine, detected, alternate):
+def recognize(engine, detected, variants):
     row, image, quads, matched, marks = detected
-    candidates = engine.candidates(image, quads, alternate=alternate)
+    candidates = engine.candidates(image, quads, variants)
     return row, list(image.shape[:2][::-1]), quads, matched, candidates, marks
 
 
@@ -116,10 +121,6 @@ def fit_ranker(samples):
     return {"weights": fitted.coef_.tolist(), "intercept": float(fitted.intercept_), "training_pairs": len(features)}
 
 
-def choose(choices, ranker):
-    return min(choices, key=lambda value: candidate_cost(value, ranker)) if ranker else choices[0]
-
-
 def score(samples, ranker):
     chars, words, char_err, word_err, matched_char_err, matched_chars = (0,) * 6
     true_labels, predicted_labels, right_labels = Counter(), Counter(), Counter()
@@ -130,11 +131,14 @@ def score(samples, ranker):
         mark_tp += marks[0]
         mark_predicted += marks[1]
         mark_expected += marks[2]
-        selected = [choose(choices, ranker) for choices in candidates]
+        selected = [select_candidate(choices, ranker) for choices in candidates]
         lines = [Line(text, quad, confidence) for (text, confidence, _), quad in zip(selected, quads)]
-        labels, _ = label_lines(lines, size, row.get("initial_section", "header"))
+        nonempty = {i: line for i, line in enumerate(lines) if line.text}
+        labels, _ = label_lines(list(nonempty.values()), size, row.get("initial_section", "header"),
+                                page=row.get("page", 1))
+        labels_by_index = dict(zip(nonempty, labels))
         true_labels.update(item["label"] for item in row["lines"])
-        predicted_labels.update(label for line, label in zip(lines, labels) if line.text)
+        predicted_labels.update(labels)
         for i, item in enumerate(row["lines"]):
             expected = normalize(item["text"])
             chars += len(expected)
@@ -146,7 +150,7 @@ def score(samples, ranker):
             if i in matches:
                 matched_chars += len(expected)
                 matched_char_err += error
-                if actual and labels[matches[i]] == item["label"]:
+                if labels_by_index.get(matches[i]) == item["label"]:
                     right_labels[item["label"]] += 1
         for i in set(range(len(lines))) - set(matches.values()):
             extra = normalize(lines[i].text)
@@ -155,6 +159,7 @@ def score(samples, ranker):
     detected_metrics = detection_metrics(detected)
     layout = {label: prf(right_labels[label], predicted_labels[label], true_labels[label])
               for label in LABELS}
+    supported_f1 = [layout[label]["f1"] for label in true_labels]
     return {"detector": detected_metrics,
             "cer": char_err / max(1, chars),
             "wer": word_err / max(1, words),
@@ -163,6 +168,7 @@ def score(samples, ranker):
             "reference_words": words,
             "layout": layout,
             "layout_macro_f1": float(np.mean([v["f1"] for v in layout.values()])),
+            "layout_macro_f1_present": float(np.mean(supported_f1)) if supported_f1 else None,
             "stamps": prf(mark_tp, mark_predicted, mark_expected),
             "pages": len(samples)}
 
@@ -170,6 +176,10 @@ def score(samples, ranker):
 def write_json(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+
+
+def recognition_metric(metrics):
+    return metrics["cer"], metrics["wer"], -metrics["layout_macro_f1"]
 
 
 def run_training(engine, manifest, output):
@@ -187,17 +197,28 @@ def run_training(engine, manifest, output):
         metrics = detection_metrics(validation)
         trials.append((profile, validation, metrics))
         print(f"Детекция на validation: {metrics['f1']:.3f} {profile}", flush=True)
-    selected, validation, _ = max(trials, key=lambda trial: trial[2]["f1"])
+    best_f1 = max(detection["f1"] for _, _, detection in trials)
+    finalists = []
+    for profile, validation, detection in trials:
+        if detection["f1"] == best_f1:
+            samples = [recognize(engine, found, 1) for found in validation]
+            metrics = score(samples, None)
+            detection["recognition"] = {name: metrics[name] for name in ("cer", "wer", "layout_macro_f1")}
+            finalists.append((profile, validation, detection))
+    selected, validation, _ = min(finalists, key=lambda trial: recognition_metric(trial[2]["recognition"]))
 
     print("Подготовка вариантов OCR для обучения.", flush=True)
-    train_samples = [recognize(engine, found, True) for found in detect(selected, "train")]
-    validation_samples = [recognize(engine, found, True) for found in validation]
+    train_samples = [recognize(engine, found, 3) for found in detect(selected, "train")]
+    validation_samples = [recognize(engine, found, 3) for found in validation]
     ranker = fit_ranker(train_samples)
     print(f"Кандидатов для обучения: {ranker['training_pairs']}", flush=True)
-    blends = [None, *[{**ranker, "mix": mix} for mix in (0.0, 0.25, 0.5, 0.75, 1.0)]]
-    ranker_trials = [{"mix": option["mix"] if option else None,
-                      "cer": score(validation_samples, option)["cer"]} for option in blends]
-    _, chosen = min(zip(ranker_trials, blends), key=lambda pair: pair[0]["cer"])
+    options = [None, *({**ranker, "variants": variants, "mix": mix}
+                       for variants in (2, 3) for mix in (0.0, 0.25, 0.5, 0.75, 1.0))]
+    scored = [(option, score(validation_samples, option)) for option in options]
+    chosen, _ = min(scored, key=lambda pair: recognition_metric(pair[1]))
+    ranker_trials = [{"variants": candidate_count(option), "mix": option["mix"] if option else None,
+                      **{name: metrics[name] for name in ("cer", "wer", "layout_macro_f1")}}
+                     for option, metrics in scored]
     tuned = {**selected, "recognition": chosen}
 
     variants = {"baseline": BASE_PROFILE,
@@ -208,8 +229,10 @@ def run_training(engine, manifest, output):
     for key, profile in variants.items():
         detection_key = (profile["preprocess"], tuple(profile["detection"].items()))
         if detection_key not in cached:
-            alternate = profile['preprocess'] == tuned['preprocess'] and profile['detection'] == tuned['detection'] and bool(chosen)
-            cached[detection_key] = [recognize(engine, found, alternate) for found in detect(profile, "test")]
+            count = candidate_count(chosen) if detection_key == (
+                tuned["preprocess"], tuple(tuned["detection"].items())
+            ) else 1
+            cached[detection_key] = [recognize(engine, found, count) for found in detect(profile, "test")]
         samples = cached[detection_key]
         evaluated[key] = score(samples, profile.get("recognition"))
         evaluated[key]["by_defect"] = {
@@ -233,10 +256,14 @@ def run_training(engine, manifest, output):
 def run_external(engine, manifest, profile, output):
     rows = read_manifest(manifest)
     detected = [detect_sample(engine, manifest.parent / row["file"], row, profile) for row in rows]
-    samples = [recognize(engine, found, alternate=bool(profile.get("recognition"))) for found in detected]
+    samples = [recognize(engine, found, candidate_count(profile.get("recognition"))) for found in detected]
     result = score(samples, profile.get("recognition"))
     result["by_origin"] = {
         origin: score([sample for sample in samples if sample[0]["origin"] == origin], profile.get("recognition"))
         for origin in sorted({row["origin"] for row in rows})
+    }
+    result["by_source"] = {
+        source: score([sample for sample in samples if sample[0]["source_id"] == source], profile.get("recognition"))
+        for source in sorted({row["source_id"] for row in rows})
     }
     write_json(output, result)
